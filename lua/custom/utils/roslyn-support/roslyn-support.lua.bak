@@ -1,0 +1,19 @@
+return {
+  {
+    dir = vim.fn.stdpath 'config' .. '/lua/custom/utils/roslyn-support',
+    name = 'roslyn-support',
+    event = { 'BufReadPre', 'BufNewFile' },
+    dependencies = {
+      { dir = vim.fn.stdpath 'config' .. '/lua/custom/utils' },
+    },
+    opts = {
+      threshold = 128,
+      bump_to = 1024,
+    },
+    config = function(_, opts)
+      vim.schedule(function()
+        require('custom.utils.roslyn-support').setup(opts)
+      end)
+    end,
+  },
+}
