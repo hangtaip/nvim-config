@@ -24,7 +24,7 @@ return {
         opts = {
           registries = {
             'github:mason-org/mason-registry',
-            'github:Crashdummyy/mason-registry',
+            -- 'github:Crashdummyy/mason-registry',
           },
         },
       },
@@ -226,9 +226,12 @@ return {
         --   single_file_support = false,
         --   settings = {},
         -- },
-        biome = {},
+        astro = {
+          cmd = { 'astro-ls', '--stdio' },
+        },
+        bashls = {},
         buf_ls = {},
-        -- clangd = {},
+        clangd = {},
         -- gopls = {},
         -- pyright = {},
         -- rust_analyzer = {},
@@ -249,7 +252,6 @@ return {
         --   },
         -- },
         --
-
         html = {},
         lua_ls = {
           -- cmd = { ... },
@@ -265,12 +267,30 @@ return {
             },
           },
         },
+        nixd = {
+          cmd = { 'nixd', '--log=error' },
+          init_options = vim.empty_dict(),
+          settings = {
+            nixd = vim.empty_dict(),
+          },
+        },
+        oxfmt = {
+          filetypes = { 'json', 'jsonc', 'css', 'markdown' },
+        },
         postgres_lsp = {},
         -- powershell_es = {},
         pylsp = {},
-        roslyn = {},
+        tsc = {},
         yamlls = {},
       }
+
+      -- if not vim.lsp.config.wc_ls then
+      --   vim.lsp.config.wc_ls = {
+      --     cmd = { 'wc-language-server', '--stdio' },
+      --     filetypes = { 'html', 'astro', 'javascript', 'typescript' },
+      --     root_markers = { 'wc.config.ts', 'pnpm-workspace.yaml', 'package.json', '.git' },
+      --   }
+      -- end
 
       -- Ensure the servers and tools above are installed
       --
@@ -285,8 +305,15 @@ return {
       --
       -- You can add other tools here that you want Mason to install
       -- for you, so that they are available from within Neovim.
-      local ensure_installed = vim.tbl_keys(servers or {})
+      -- local ensure_installed = vim.tbl_keys(servers or {})
+      local ensure_installed = {}
+      for server_name, _ in pairs(servers) do
+        if server_name ~= 'nixd' and server_name ~= 'astro' then
+          table.insert(ensure_installed, server_name)
+        end
+      end
       vim.list_extend(ensure_installed, {
+        'oxfmt',
         'netcoredbg', -- Used to format dotnetCore code
         -- 'prettierd', -- Used to format Javascript code
         'stylua', -- Used to format Lua code
@@ -300,24 +327,88 @@ return {
         automatic_installation = false,
         handlers = {
           function(server_name)
-            local lspconfig = require 'lspconfig'
+            if server_name == 'nixd' or server_name == 'astro' or server_name == 'angularls' then
+              return
+            end
             local server = servers[server_name] or {}
             -- local root_dir = (server.root_dir and server.root_dir(vim.loop.cwd())) or vim.loop.cwd()
             -- This handles overriding only values explicitly passed
             -- by the server configuration above. Useful when disabling
             -- certain features of an LSP (for example, turning off formatting for ts_ls)
             server.capabilities = vim.tbl_deep_extend('force', {}, capabilities, server.capabilities or {})
-            lspconfig[server_name].setup(server)
+            -- lspconfig[server_name].setup(server)
+            vim.lsp.config(server_name, server)
+            vim.lsp.enable(server_name)
           end,
         },
       }
 
-      vim.lsp.config('bashls', {
-        cmd = { 'deno', 'run', '--allow-all', 'npm:bash-language-server', 'start' },
-        capabilities = capabilities,
+      if servers.nixd then
+        local nixd_config = servers.nixd
+        nixd_config.capabilities = vim.tbl_deep_extend('force', {}, capabilities, nixd_config.capabilities or {})
+
+        vim.lsp.config('nixd', nixd_config)
+        vim.lsp.enable 'nixd'
+      end
+
+      if servers.astro then
+        local astro_config = servers.astro
+        astro_config.capabilities = vim.tbl_deep_extend('force', {}, capabilities, astro_config.capabilities or {})
+
+        vim.lsp.config('astro', astro_config)
+        vim.lsp.enable 'astro'
+      end
+
+      local angularls_config = {
+        name = 'angularls',
+        filetypes = { 'typescript', 'html', 'typescriptreact', 'javascriptreact' },
+        capabilities = vim.tbl_deep_extend('force', {}, capabilities),
+        cmd = function(dispatchers, config)
+          local root = (config or {}).root_dir or vim.uv.cwd()
+
+          local match = vim.fs.find('node_modules', {
+            path = root,
+            upward = true,
+            limit = 3,
+          })
+
+          local probeLoc = (#match > 0) and match[1] or vim.fs.joinpath(root, 'node_modules')
+
+          local cmd_args = {
+            'ngserver',
+            '--stdio',
+            '--tsProbeLocations',
+            probeLoc,
+            '--ngProbeLocations',
+            probeLoc,
+          }
+
+          return vim.lsp.rpc.start(cmd_args, dispatchers)
+        end,
+      }
+
+      vim.api.nvim_create_autocmd({ 'BufReadPost', 'BufNewFile' }, {
+        pattern = { '*.ts', '*.html', '*.tsx', '*.jsx' },
+        callback = function(args)
+          local angular_project = vim.fs.find('angular.json', { path = args.file, upward = true })[1]
+
+          if angular_project then
+            -- vim.lsp.buf_detach_client(bufnr, client.id)
+            local project_root = vim.fs.dirname(angular_project)
+
+            local buffer_config = vim.tbl_deep_extend('force', {}, angularls_config, {
+              root_dir = project_root,
+            })
+
+            vim.lsp.start(buffer_config, { bufnr = args.buf })
+          end
+        end,
       })
 
-      vim.lsp.enable 'nixd'
+      -- vim.lsp.config('bashls', {
+      --   cmd = { 'deno', 'run', '--allow-all', 'npm:bash-language-server', 'start' },
+      --   capabilities = capabilities,
+      -- })
     end,
   },
   { -- Autoformat
@@ -344,6 +435,7 @@ return {
         -- have a well standardized coding style. You can add additional
         -- languages here or re-enable it for the disabled ones.
         local disable_filetypes = {
+          astro = true,
           c = true,
           cs = true,
           cpp = true,
@@ -373,15 +465,17 @@ return {
         -- You can use 'stop_after_first' to run the first available formatter from the list
         csharp = { 'csharpier' },
         razor = { 'csharpier' },
-        json = { 'biome' },
-        jsonc = { 'biome' },
-        javascript = { 'biome' },
-        javascriptreact = { 'biome' },
-        typescript = { 'biome' },
-        typescriptreact = { 'biome' },
-        html = { 'biome' },
-        css = { 'biome' },
-        scss = { 'biome' },
+        json = { 'oxfmt' },
+        jsonc = { 'oxfmt' },
+        astro = { 'oxfmt' },
+        javascript = { 'oxfmt' },
+        javascriptreact = { 'oxfmt' },
+        typescript = { 'oxfmt' },
+        typescriptreact = { 'oxfmt' },
+        html = { 'oxfmt' },
+        css = { 'oxfmt' },
+        scss = { 'oxfmt' },
+        markdown = { 'oxfmt' },
         bash = { 'shfmt' },
         yaml = { 'yamlfmt' },
       },

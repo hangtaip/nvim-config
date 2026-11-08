@@ -41,7 +41,8 @@ vim.keymap.set('i', '<A-j>', '<C-o>j', { desc = 'Move cursor down' })
 vim.keymap.set('i', '<A-k>', '<C-o>k', { desc = 'Move cursor up' })
 
 -- Telescope File Browser
-vim.keymap.set('n', '<leader>fb', ':Telescope file_browser<CR>', { desc = '[F]ile [B]rowser' })
+-- vim.keymap.set('n', '<leader>fb', ':Telescope file_browser<CR>', { desc = '[F]ile [B]rowser' })
+vim.keymap.set('n', '<leader>fb', ':Telescope file_browser path=%:p:h select_buffer=true<CR>', { desc = '[F]ile [B]rowser' })
 
 -- Command Mode Shortcut
 vim.keymap.set('n', ';', ':', { desc = 'Command Mode Alt' })

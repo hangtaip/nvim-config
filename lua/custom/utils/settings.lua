@@ -40,29 +40,30 @@ vim.opt.shiftwidth = 2
 --  Schedule the setting after `UiEnter` because it can increase startup-time.
 --  Remove this option if you want your OS clipboard to remain independent.
 --  See `:help 'clipboard'`
-vim.schedule(function()
-  local wy_socket_path = '/run/user/' .. vim.fn.expand '$UID' .. '/wayland-0'
-  local wy_socket_missing = vim.fn.getfsize(wy_socket_path) == -1
-  local is_wsl = vim.fn.has 'wsl' == 1
-  local win32yank_available = vim.fn.executable 'win32yank.exe' == 1
-
-  if is_wsl and win32yank_available and wy_socket_missing then
-    vim.g.clipboard = {
-      name = 'win32yank-wsl',
-      copy = {
-        ['+'] = 'win32yank.exe -i --crlf',
-        ['*'] = 'win32yank.exe -i --crlf',
-      },
-      paste = {
-        ['+'] = 'win32yank.exe -o --lf',
-        ['*'] = 'win32yank.exe -o --lf',
-      },
-      cache_enabled = 0,
-    }
-  end
-
-  vim.o.clipboard = 'unnamedplus'
-end)
+-- vim.schedule(function()
+--   local wy_socket_path = '/run/user/' .. vim.fn.expand '$UID' .. '/wayland-0'
+--   local wy_socket_missing = vim.fn.getfsize(wy_socket_path) == -1
+--   local is_wsl = vim.fn.has 'wsl' == 1
+--   local win32yank_available = vim.fn.executable 'win32yank.exe' == 1
+--
+--   if is_wsl and win32yank_available and wy_socket_missing then
+--     vim.g.clipboard = {
+--       name = 'win32yank-wsl',
+--       copy = {
+--         ['+'] = 'win32yank.exe -i --crlf',
+--         ['*'] = 'win32yank.exe -i --crlf',
+--       },
+--       paste = {
+--         ['+'] = 'win32yank.exe -o --lf',
+--         ['*'] = 'win32yank.exe -o --lf',
+--       },
+--       cache_enabled = 0,
+--     }
+--   end
+--
+--   vim.o.clipboard = 'unnamedplus'
+-- end)
+vim.o.clipboard = 'unnamedplus'
 
 -- Enable break indent
 vim.o.breakindent = true
@@ -116,3 +117,23 @@ vim.opt.cmdheight = 0
 
 -- The line beneath this is called `modeline`. See `:help modeline`
 -- vim: ts=2 sts=2 sw=2 et
+
+--INFO: LSP Section
+vim.lsp.codelens.enable(true)
+
+vim.filetype.add {
+  extension = {
+    bu = 'yaml',
+  },
+}
+
+-- Disable swap, backup, undo and history files for sensitive temp files (sops, gopass, etc.)
+vim.api.nvim_create_autocmd({ 'BufNewFile', 'BufRead' }, {
+  pattern = { '/dev/shm/gopass*', '/dev/shm/sops*', '*sops*' },
+  callback = function()
+    vim.bo.swapfile = false
+    vim.bo.backup = false
+    vim.bo.undofile = false
+    vim.opt_local.shada = ''
+  end,
+})
