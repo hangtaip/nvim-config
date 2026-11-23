@@ -254,7 +254,7 @@ return {
         --
         html = {},
         lua_ls = {
-          -- cmd = { ... },
+          cmd = { 'lua-language-server' },
           -- filetypes = { ... },
           -- capabilities = {},
           settings = {
@@ -267,6 +267,7 @@ return {
             },
           },
         },
+        nixfmt = {},
         nixd = {
           cmd = { 'nixd', '--log=error' },
           init_options = vim.empty_dict(),
@@ -280,6 +281,7 @@ return {
         postgres_lsp = {},
         -- powershell_es = {},
         pylsp = {},
+        rust_analyzer = {},
         tsc = {},
         yamlls = {},
       }
@@ -307,8 +309,10 @@ return {
       -- for you, so that they are available from within Neovim.
       -- local ensure_installed = vim.tbl_keys(servers or {})
       local ensure_installed = {}
+      local nix_installed = { 'angularls', 'astro', 'lua_ls', 'nixd', 'rust_analyzer' }
+
       for server_name, _ in pairs(servers) do
-        if server_name ~= 'nixd' and server_name ~= 'astro' then
+        if not vim.tbl_contains(nix_installed, server_name) then
           table.insert(ensure_installed, server_name)
         end
       end
@@ -316,7 +320,6 @@ return {
         'oxfmt',
         'netcoredbg', -- Used to format dotnetCore code
         -- 'prettierd', -- Used to format Javascript code
-        'stylua', -- Used to format Lua code
         'shfmt', -- Used to format shell code
         'yamlfmt', -- Used to format yaml code
       })
@@ -327,7 +330,7 @@ return {
         automatic_installation = false,
         handlers = {
           function(server_name)
-            if server_name == 'nixd' or server_name == 'astro' or server_name == 'angularls' then
+            if vim.tbl_contains(nix_installed, server_name) then
               return
             end
             local server = servers[server_name] or {}
@@ -343,67 +346,81 @@ return {
         },
       }
 
-      if servers.nixd then
-        local nixd_config = servers.nixd
-        nixd_config.capabilities = vim.tbl_deep_extend('force', {}, capabilities, nixd_config.capabilities or {})
+      for _, server_name in pairs(nix_installed) do
+        if servers[server_name] then
+          if server_name == 'angularls' then
+            local angularls_config = {
+              name = 'angularls',
+              filetypes = { 'typescript', 'html', 'typescriptreact', 'javascriptreact' },
+              capabilities = vim.tbl_deep_extend('force', {}, capabilities),
+              cmd = function(dispatchers, config)
+                local root = (config or {}).root_dir or vim.uv.cwd()
 
-        vim.lsp.config('nixd', nixd_config)
-        vim.lsp.enable 'nixd'
-      end
+                local match = vim.fs.find('node_modules', {
+                  path = root,
+                  upward = true,
+                  limit = 3,
+                })
 
-      if servers.astro then
-        local astro_config = servers.astro
-        astro_config.capabilities = vim.tbl_deep_extend('force', {}, capabilities, astro_config.capabilities or {})
+                local probeLoc = (#match > 0) and match[1] or vim.fs.joinpath(root, 'node_modules')
 
-        vim.lsp.config('astro', astro_config)
-        vim.lsp.enable 'astro'
-      end
+                local cmd_args = {
+                  'ngserver',
+                  '--stdio',
+                  '--tsProbeLocations',
+                  probeLoc,
+                  '--ngProbeLocations',
+                  probeLoc,
+                }
 
-      local angularls_config = {
-        name = 'angularls',
-        filetypes = { 'typescript', 'html', 'typescriptreact', 'javascriptreact' },
-        capabilities = vim.tbl_deep_extend('force', {}, capabilities),
-        cmd = function(dispatchers, config)
-          local root = (config or {}).root_dir or vim.uv.cwd()
+                return vim.lsp.rpc.start(cmd_args, dispatchers)
+              end,
+            }
 
-          local match = vim.fs.find('node_modules', {
-            path = root,
-            upward = true,
-            limit = 3,
-          })
+            local group = vim.api.nvim_create_augroup('AngularLSP', { clear = true })
 
-          local probeLoc = (#match > 0) and match[1] or vim.fs.joinpath(root, 'node_modules')
+            vim.api.nvim_create_autocmd({ 'BufReadPost', 'BufNewFile' }, {
+              group = group,
+              pattern = { '*.ts', '*.html', '*.tsx', '*.jsx' },
+              callback = function(args)
+                local angular_project = vim.fs.find('angular.json', { path = args.file, upward = true })[1]
 
-          local cmd_args = {
-            'ngserver',
-            '--stdio',
-            '--tsProbeLocations',
-            probeLoc,
-            '--ngProbeLocations',
-            probeLoc,
-          }
+                if angular_project then
+                  -- vim.lsp.buf_detach_client(bufnr, client.id)
+                  local project_root = vim.fs.dirname(angular_project)
 
-          return vim.lsp.rpc.start(cmd_args, dispatchers)
-        end,
-      }
+                  local buffer_config = vim.tbl_deep_extend('force', {}, angularls_config, {
+                    root_dir = project_root,
+                  })
 
-      vim.api.nvim_create_autocmd({ 'BufReadPost', 'BufNewFile' }, {
-        pattern = { '*.ts', '*.html', '*.tsx', '*.jsx' },
-        callback = function(args)
-          local angular_project = vim.fs.find('angular.json', { path = args.file, upward = true })[1]
-
-          if angular_project then
-            -- vim.lsp.buf_detach_client(bufnr, client.id)
-            local project_root = vim.fs.dirname(angular_project)
-
-            local buffer_config = vim.tbl_deep_extend('force', {}, angularls_config, {
-              root_dir = project_root,
+                  vim.lsp.start(buffer_config, { bufnr = args.buf })
+                end
+              end,
             })
+          else
+            servers[server_name].capabilities = vim.tbl_deep_extend('force', {}, capabilities, servers[server_name].capabilities or {})
 
-            vim.lsp.start(buffer_config, { bufnr = args.buf })
+            vim.lsp.config(server_name, servers[server_name])
+            vim.lsp.enable(server_name)
           end
-        end,
-      })
+        end
+      end
+
+      -- if servers.nixd then
+      --   local nixd_config = servers.nixd
+      --   nixd_config.capabilities = vim.tbl_deep_extend('force', {}, capabilities, nixd_config.capabilities or {})
+      --
+      --   vim.lsp.config('nixd', nixd_config)
+      --   vim.lsp.enable 'nixd'
+      -- end
+      --
+      -- if servers.astro then
+      --   local astro_config = servers.astro
+      --   astro_config.capabilities = vim.tbl_deep_extend('force', {}, capabilities, astro_config.capabilities or {})
+      --
+      --   vim.lsp.config('astro', astro_config)
+      --   vim.lsp.enable 'astro'
+      -- end
 
       -- vim.lsp.config('bashls', {
       --   cmd = { 'deno', 'run', '--allow-all', 'npm:bash-language-server', 'start' },
@@ -478,6 +495,7 @@ return {
         markdown = { 'oxfmt' },
         bash = { 'shfmt' },
         yaml = { 'yamlfmt' },
+        rust = { 'rustfmt' },
       },
     },
   },

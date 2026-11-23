@@ -114,6 +114,7 @@ vim.o.scrolloff = 10
 vim.o.confirm = true
 
 vim.opt.cmdheight = 0
+vim.opt.winborder = 'none'
 
 -- The line beneath this is called `modeline`. See `:help modeline`
 -- vim: ts=2 sts=2 sw=2 et
@@ -131,9 +132,9 @@ vim.filetype.add {
 vim.api.nvim_create_autocmd({ 'BufNewFile', 'BufRead' }, {
   pattern = { '/dev/shm/gopass*', '/dev/shm/sops*', '*sops*' },
   callback = function()
-    vim.bo.swapfile = false
-    vim.bo.backup = false
-    vim.bo.undofile = false
+    vim.opt.swapfile = false
+    vim.opt.backup = false
+    vim.opt.undofile = false
     vim.opt_local.shada = ''
   end,
 })
